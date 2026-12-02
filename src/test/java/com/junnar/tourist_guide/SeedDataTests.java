@@ -38,29 +38,69 @@ class SeedDataTests {
     void hotelsJsonLoadsAndIsWellFormed() {
         List<Hotel> hotels = SeedData.load("seed/hotels.json", new TypeReference<>() {});
 
-        assertEquals(7, hotels.size());
+        assertEquals(6, hotels.size());
         for (Hotel h : hotels) {
             assertFalse(h.getName() == null || h.getName().isBlank(), "name");
+            assertTrue(Set.of("Hotel", "Lodge", "Resort", "Homestay", "Restaurant").contains(h.getType()),
+                    "type of " + h.getName());
+            assertTrue(h.getRating() >= 0 && h.getRating() <= 5, "rating is out of 5: " + h.getName());
             assertTrue(h.isAvailable(), "available: " + h.getName());
             assertNotNull(h.getRoomTypes(), "rooms of " + h.getName());
-            assertNotNull(h.getMeals(), "meals of " + h.getName());
         }
     }
 
-    @Test
-    void hotelsAreSeededOnlyIntoAnEmptyCollection() {
-        HotelRepository repo = mock(HotelRepository.class);
+    private static Hotel hotel(String name, String phone) {
+        Hotel h = new Hotel();
+        h.setName(name);
+        h.setPhone(phone);
+        return h;
+    }
 
-        when(repo.count()).thenReturn(3L);
-        new HotelInitializer(repo).run();
-        verify(repo, never()).saveAll(anyIterable());
-
-        when(repo.count()).thenReturn(0L);
-        new HotelInitializer(repo).run();
-        @SuppressWarnings("unchecked")
+    @SuppressWarnings("unchecked")
+    private static List<Hotel> savedTo(HotelRepository repo) {
         ArgumentCaptor<List<Hotel>> saved = ArgumentCaptor.forClass(List.class);
         verify(repo).saveAll(saved.capture());
-        assertEquals(7, saved.getValue().size());
+        return saved.getValue();
+    }
+
+    @Test
+    void emptyCollectionIsSeeded() {
+        HotelRepository repo = mock(HotelRepository.class);
+        when(repo.findAll()).thenReturn(List.of());
+
+        new HotelInitializer(repo).run();
+
+        assertEquals(6, savedTo(repo).size());
+        verify(repo, never()).deleteAll(anyIterable());
+    }
+
+    @Test
+    void realHotelsAreLeftAlone() {
+        HotelRepository repo = mock(HotelRepository.class);
+        // Same name as a placeholder but a corrected phone number: an admin fixed it, so keep it.
+        when(repo.findAll()).thenReturn(List.of(
+                hotel("Hotel Shivneri", "+91 90000 00000"),
+                hotel("Added By Admin", "+91 91111 11111")));
+
+        new HotelInitializer(repo).run();
+
+        verify(repo, never()).saveAll(anyIterable());
+        verify(repo, never()).deleteAll(anyIterable());
+        verify(repo, never()).deleteAll();
+    }
+
+    @Test
+    void onlyPlaceholdersAreReplaced() {
+        HotelRepository repo = mock(HotelRepository.class);
+        Hotel fake = hotel("Hotel Shivneri", "+91 98765 11001");
+        Hotel real = hotel("Added By Admin", "+91 91111 11111");
+        when(repo.findAll()).thenReturn(List.of(fake, real));
+
+        new HotelInitializer(repo).run();
+
+        assertEquals(6, savedTo(repo).size());
+        verify(repo).deleteAll(List.of(fake));
+        verify(repo, never()).deleteAll();
     }
 
     @Test
