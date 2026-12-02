@@ -1,6 +1,7 @@
 package com.junnar.tourist_guide.model;
 
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.util.List;
@@ -25,6 +26,13 @@ public class Hotel {
     private MealInfo meals;
     private String googleMapsUrl;
     private boolean available;
+
+    /** Google Maps place ID. Google's terms allow storing only this; details are fetched live. */
+    private String googlePlaceId;
+
+    /** Live details from Google, added to API responses. Never saved to the database. */
+    @Transient
+    private GooglePlaceInfo google;
 
     // ── Nested: Room Type ─────────────────────────────────────────────────
     public static class RoomType {
@@ -109,4 +117,8 @@ public class Hotel {
     public void setGoogleMapsUrl(String v) { googleMapsUrl = v; }
     public boolean isAvailable()           { return available; }
     public void    setAvailable(boolean v) { available = v; }
+    public String getGooglePlaceId()       { return googlePlaceId; }
+    public void   setGooglePlaceId(String v){ googlePlaceId = v; }
+    public GooglePlaceInfo getGoogle()     { return google; }
+    public void   setGoogle(GooglePlaceInfo v){ google = v; }
 }
