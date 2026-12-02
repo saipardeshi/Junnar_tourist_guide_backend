@@ -10,4 +10,6 @@ import java.util.List;
 public interface HotelRepository extends MongoRepository<Hotel, String> {
     List<Hotel> findByType(String type);
     List<Hotel> findByAvailableTrue();
+    List<Hotel> findByTypeAndAvailableTrue(String type);
+    boolean existsByGooglePlaceId(String googlePlaceId);
 }
