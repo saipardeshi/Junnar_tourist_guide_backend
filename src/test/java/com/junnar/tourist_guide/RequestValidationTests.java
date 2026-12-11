@@ -17,10 +17,17 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.index.Indexed;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -88,6 +95,55 @@ class RequestValidationTests {
                     .andExpect(jsonPath("$.error").value(c[1]));
         }
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    // ── one account per email ──
+
+    @Test
+    void registerStoresTheEmailInLowerCase() throws Exception {
+        mvc.perform(json(post("/api/auth/register"), "{\"name\":\"New\",\"email\":\"New.Person@Test.COM\",\"password\":\"pw123456\"}"))
+                .andExpect(status().isOk());
+
+        verify(userRepository).existsByEmail("new.person@test.com");
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(saved.capture());
+        assertEquals("new.person@test.com", saved.getValue().getEmail());
+    }
+
+    @Test
+    void sameEmailInDifferentCaseIsRejected() throws Exception {
+        when(userRepository.existsByEmail(USER)).thenReturn(true);   // "user@test.com" already exists
+
+        mvc.perform(json(post("/api/auth/register"), "{\"name\":\"Dup\",\"email\":\"User@Test.com\",\"password\":\"pw123456\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Email already registered"));
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void loginIgnoresUpperAndLowerCase() throws Exception {
+        mvc.perform(json(post("/api/auth/login"), "{\"email\":\"USER@TEST.COM\",\"password\":\"userpw\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    void simultaneousSignUpRejectedByTheUniqueIndexIsNotAServerError() throws Exception {
+        when(userRepository.save(any(User.class))).thenThrow(new DuplicateKeyException("E11000 duplicate key"));
+
+        mvc.perform(json(post("/api/auth/register"), "{\"name\":\"Racer\",\"email\":\"racer@test.com\",\"password\":\"pw123456\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Email already registered"));
+    }
+
+    @Test
+    void uniqueEmailIndexIsDeclaredAndCreatedAtStartup() throws Exception {
+        Indexed indexed = User.class.getDeclaredField("email").getAnnotation(Indexed.class);
+        assertNotNull(indexed, "User.email must be @Indexed");
+        assertTrue(indexed.unique(), "User.email index must be unique");
+        // Without this property Spring Data MongoDB ignores @Indexed, and the index is never created.
+        String props = Files.readString(Path.of("src/main/resources/application.properties"));
+        assertTrue(props.contains("spring.data.mongodb.auto-index-creation=true"));
     }
 
     @Test
